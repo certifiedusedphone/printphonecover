@@ -4,8 +4,10 @@ import { setStatus } from "@/lib/server/orders";
 import { buyLabel } from "@/lib/server/easypost";
 import { SHIPPING, type ShippingKey } from "@/lib/shipping";
 import { adminDenied } from "@/lib/server/require-admin";
+import { syncPayment } from "@/lib/server/payments";
 
 type Action =
+  | { action: "check_payment" }
   | { action: "printing" }
   | { action: "ready_pickup" }
   | { action: "confirm_marketplace" }
@@ -24,6 +26,13 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
 
   try {
     switch (body.action) {
+      case "check_payment": {
+        if (o.status !== "pending") throw new Error("This order is already past Pending.");
+        if (!o.stripe_session_id) throw new Error("The customer never reached the Stripe payment page.");
+        const paid = await syncPayment(o, "Payment confirmed with Stripe by admin");
+        if (!paid) throw new Error("Stripe says this order was not paid yet (the customer may have left checkout).");
+        break;
+      }
       case "printing":
         if (o.status !== "paid") throw new Error("Only paid orders can move to Printing.");
         await setStatus(o.id, "printing", {}, "Sent to machine");

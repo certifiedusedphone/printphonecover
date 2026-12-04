@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { db, signedUrl } from "@/lib/server/db";
+import { syncPayment } from "@/lib/server/payments";
 import { AdminHeader } from "@/components/AdminHeader";
 import { OrderActions } from "@/components/OrderActions";
 import { money, SHIPPING, STATUS_LABEL, type OrderStatus, type ShippingKey } from "@/lib/shipping";
@@ -11,7 +12,8 @@ export const dynamic = "force-dynamic";
 export default async function AdminOrder(props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   await requireAdminPage();
-  const { data: o } = await db().from("orders").select("*").eq("id", params.id).maybeSingle();
+  let { data: o } = await db().from("orders").select("*").eq("id", params.id).maybeSingle();
+  if (o && (await syncPayment(o))) ({ data: o } = await db().from("orders").select("*").eq("id", params.id).maybeSingle());
   if (!o) notFound();
   const { data: events } = await db().from("order_events").select("*").eq("order_id", o.id).order("created_at");
   const fileName = `${o.number}_${o.device_name}_${o.product_name}`.replace(/[^A-Za-z0-9_-]+/g, "-");

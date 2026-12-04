@@ -24,6 +24,12 @@ const wrap = (body: string) => `<div style="font-family:Arial,sans-serif;max-wid
 <p style="color:#675F70;font-size:13px">Questions? Just reply to this email.</p></div>`;
 
 export const emails = {
+  newOrderAlert: (o: O & { phone?: string | null }, to: string) => send(to, `New order ${o.number} – ${money(o.total_cents)}`, wrap(
+    `<p><b>New paid order!</b></p>
+     <p><b>${o.product_name}</b> for ${o.device_name}<br>Total: ${money(o.total_cents)}</p>
+     <p>Customer: ${o.ship_name}<br>${o.email}${o.phone ? `<br>${o.phone}` : ""}</p>
+     <p>${o.fulfillment === "pickup" ? `Pickup at ${place(o)}` : `Ship to ${o.ship_line1}${o.ship_line2 ? `, ${o.ship_line2}` : ""}, ${o.ship_city}, ${o.ship_state} ${o.ship_zip}`}</p>
+     <p><a href="${site()}/admin/orders/${o.id}">Open in admin</a></p>`)),
   paid: (o: O) => send(o.email, `Order ${o.number} confirmed`, wrap(
     `<p>Hi ${o.ship_name.split(" ")[0]}, thanks for your order!</p>
      <p><b>${o.product_name}</b> for ${o.device_name}<br>Total: ${money(o.total_cents)}</p>

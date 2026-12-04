@@ -1,6 +1,7 @@
 import "server-only";
 import { db } from "./db";
 import { emails } from "./email";
+import { getSettings } from "./settings";
 import type { OrderStatus } from "@/lib/shipping";
 
 const stampColumn: Partial<Record<OrderStatus, string>> = {
@@ -21,6 +22,11 @@ export async function setStatus(orderId: string, status: OrderStatus, extra: Rec
     if (status === "shipped") await emails.shipped(order);
     if (status === "delivered") await emails.delivered(order);
   } catch (e) { console.error("email error", e); }
+  // Tell the shop about every new paid website order.
+  if (status === "paid" && (!order.channel || order.channel === "web")) try {
+    const to = process.env.NOTIFY_EMAIL || (await getSettings()).contact_email;
+    if (to) await emails.newOrderAlert(order, to);
+  } catch (e) { console.error("alert email error", e); }
   return order;
 }
 

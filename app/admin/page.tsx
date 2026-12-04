@@ -3,6 +3,7 @@ import { db, signedUrl } from "@/lib/server/db";
 import { AdminHeader } from "@/components/AdminHeader";
 import { money, STATUSES, STATUS_LABEL, type OrderStatus } from "@/lib/shipping";
 import { requireAdminPage } from "@/lib/server/require-admin";
+import { syncPayment } from "@/lib/server/payments";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Orders – PrintPhoneCover Admin" };
@@ -12,6 +13,11 @@ export default async function AdminOrders(props: { searchParams: Promise<{ statu
   await requireAdminPage();
   const status = (STATUSES as readonly string[]).includes(searchParams.status ?? "") ? (searchParams.status as OrderStatus) : "paid";
   const s = db();
+
+  // Catch payments whose Stripe webhook didn't arrive: check recent pending checkouts with Stripe.
+  const since = new Date(Date.now() - 3 * 864e5).toISOString();
+  const { data: waiting } = await s.from("orders").select("id,status,stripe_session_id").eq("status", "pending").not("stripe_session_id", "is", null).gte("created_at", since).limit(15);
+  await Promise.all((waiting ?? []).map((o) => syncPayment(o)));
 
   const counts = await Promise.all(STATUSES.map(async (st) => {
     const { count } = await s.from("orders").select("id", { count: "exact", head: true }).eq("status", st);

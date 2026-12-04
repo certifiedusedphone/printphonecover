@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { db, signedUrl } from "@/lib/server/db";
+import { syncPayment } from "@/lib/server/payments";
 import { Logo } from "@/components/Logo";
 import { money, STATUS_LABEL, type OrderStatus } from "@/lib/shipping";
 
@@ -11,8 +12,10 @@ const FLOW: OrderStatus[] = ["pending", "paid", "printing", "shipped", "delivere
 
 export default async function OrderPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string; paid?: string }> }) {
   const [params, searchParams] = await Promise.all([props.params, props.searchParams]);
-  const { data: o } = await db().from("orders").select("*").eq("id", params.id).maybeSingle();
+  let { data: o } = await db().from("orders").select("*").eq("id", params.id).maybeSingle();
   if (!o || o.token !== searchParams.t) notFound();
+  if ((await syncPayment(o))) ({ data: o } = await db().from("orders").select("*").eq("id", params.id).maybeSingle());
+  if (!o) notFound();
   const preview = await signedUrl(o.preview_path);
   // Stripe redirects here right after payment; the webhook may land a few seconds later.
   const justPaid = searchParams.paid === "1" && o.status === "pending";

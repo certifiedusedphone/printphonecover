@@ -24,6 +24,7 @@ export function OrderActions({ id, status, labelUrl, pickup = false }: { id: str
     <div className="pane" style={{ gap: 10 }}>
       {err && <p className="error">{err}</p>}
       <div className="row">
+        {status === "pending" && <button className="btn" disabled={!!busy} onClick={() => run("check_payment", {}, "Checking Stripe…")}>{busy || "Check payment with Stripe"}</button>}
         {status === "paid" && <button className="btn" disabled={!!busy} onClick={() => run("printing", {}, "Updating…")}>Mark as Printing</button>}
         {(status === "printing" || status === "paid") && (pickup
           ? <button className="btn" disabled={!!busy} onClick={() => run("ready_pickup", {}, "Updating…")}>Mark ready for pickup</button>
