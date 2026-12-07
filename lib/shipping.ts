@@ -8,10 +8,10 @@ export type ShippingKey = keyof typeof SHIPPING;
 
 export const money = (cents: number) => "$" + (cents / 100).toFixed(2);
 
-export const STATUSES = ["pending", "paid", "printing", "shipped", "delivered", "cancelled"] as const;
+export const STATUSES = ["pending", "paid", "printing", "shipped", "delivered", "cancelled", "refunded"] as const;
 export type OrderStatus = (typeof STATUSES)[number];
 export const STATUS_LABEL: Record<OrderStatus, string> = {
-  pending: "Pending", paid: "Paid", printing: "Printing", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled",
+  pending: "Pending", paid: "Paid", printing: "Printing", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled", refunded: "Refunded",
 };
 
 export type Address = { name: string; line1: string; line2?: string; city: string; state: string; zip: string };

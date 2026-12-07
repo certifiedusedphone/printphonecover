@@ -5,9 +5,13 @@ import { buyLabel } from "@/lib/server/easypost";
 import { SHIPPING, type ShippingKey } from "@/lib/shipping";
 import { adminDenied } from "@/lib/server/require-admin";
 import { syncPayment } from "@/lib/server/payments";
+import { stripe } from "@/lib/server/stripe";
+import { money } from "@/lib/shipping";
+import type Stripe from "stripe";
 
 type Action =
   | { action: "check_payment" }
+  | { action: "refund" }
   | { action: "printing" }
   | { action: "ready_pickup" }
   | { action: "confirm_marketplace" }
@@ -31,6 +35,26 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         if (!o.stripe_session_id) throw new Error("The customer never reached the Stripe payment page.");
         const paid = await syncPayment(o, "Payment confirmed with Stripe by admin");
         if (!paid) throw new Error("Stripe says this order was not paid yet (the customer may have left checkout).");
+        break;
+      }
+      case "refund": {
+        if (!["paid", "printing", "shipped", "delivered"].includes(o.status)) throw new Error("Only paid orders can be refunded.");
+        if (!o.stripe_payment_intent) throw new Error("This order wasn't paid through Stripe. Refund it on Amazon or TikTok.");
+        // Make sure the database knows the "refunded" status before any money moves.
+        const { error: statusMissing } = await db().from("orders").select("id").eq("status", "refunded").limit(1);
+        if (statusMissing) throw new Error("Refunds aren't set up yet: run supabase/refunds.sql in the Supabase SQL Editor first. Nothing was refunded.");
+        const pi = await stripe().paymentIntents.retrieve(o.stripe_payment_intent, { expand: ["latest_charge"] });
+        const charge = pi.latest_charge as Stripe.Charge | null;
+        const left = charge ? charge.amount - charge.amount_refunded : 0;
+        let note = "Already refunded in Stripe";
+        if (left > 0) {
+          await stripe().refunds.create(
+            { payment_intent: pi.id, reason: "requested_by_customer", metadata: { order_id: o.id, order_number: o.number } },
+            { idempotencyKey: `refund-${o.id}` },
+          );
+          note = `Refunded ${money(left)} to the customer's card in Stripe`;
+        }
+        await setStatus(o.id, "refunded", {}, note);
         break;
       }
       case "printing":

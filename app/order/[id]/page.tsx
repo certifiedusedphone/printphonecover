@@ -30,10 +30,10 @@ export default async function OrderPage(props: { params: Promise<{ id: string }>
       <main className="wrap page" style={{ maxWidth: 860 }}>
         <div className="pane-head">
           <span className="eyebrow">Order {o.number}</span>
-          <h1 style={{ fontSize: 32 }}>{shown === "cancelled" ? "This order was cancelled" : shown === "pending" ? "Waiting for payment" : shown === "delivered" ? (pickup ? "Picked up. Enjoy your case!" : "Delivered") : pickup && shown === "shipped" ? "Your case is ready for pickup" : "Thanks! Your case is in the works."}</h1>
+          <h1 style={{ fontSize: 32 }}>{shown === "refunded" ? "This order was refunded" : shown === "cancelled" ? "This order was cancelled" : shown === "pending" ? "Waiting for payment" : shown === "delivered" ? (pickup ? "Picked up. Enjoy your case!" : "Delivered") : pickup && shown === "shipped" ? "Your case is ready for pickup" : "Thanks! Your case is in the works."}</h1>
           {justPaid && <p>Payment received. A confirmation email is on its way to {o.email}.</p>}
         </div>
-        {shown !== "cancelled" && (
+        {shown !== "cancelled" && shown !== "refunded" && (
           <ol className="track" aria-label="Order status">
             {FLOW.map((s, i) => <li key={s} className={i <= reached ? "on" : ""}>{pickup && s === "shipped" ? "Ready" : pickup && s === "delivered" ? "Picked up" : STATUS_LABEL[s]}</li>)}
           </ol>

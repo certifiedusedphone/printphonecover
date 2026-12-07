@@ -21,6 +21,7 @@ export async function setStatus(orderId: string, status: OrderStatus, extra: Rec
     if (status === "paid") await emails.paid(order);
     if (status === "shipped") await emails.shipped(order);
     if (status === "delivered") await emails.delivered(order);
+    if (status === "refunded") await emails.refunded(order);
   } catch (e) { console.error("email error", e); }
   // Tell the shop about every new paid website order.
   if (status === "paid" && (!order.channel || order.channel === "web")) try {

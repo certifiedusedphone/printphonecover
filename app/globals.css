@@ -161,7 +161,7 @@ dl.specs-list dd{margin:0;overflow-wrap:anywhere}
 .status.paid{background:var(--warn-bg);color:var(--warn)}
 .status.printing{background:color-mix(in srgb,var(--cyan) 15%,var(--surface));color:var(--cyan)}
 .status.shipped,.status.delivered{background:var(--ok-bg);color:var(--ok)}
-.status.cancelled{background:var(--bad-bg);color:var(--bad)}
+.status.cancelled,.status.refunded{background:var(--bad-bg);color:var(--bad)}
 .table-wrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}

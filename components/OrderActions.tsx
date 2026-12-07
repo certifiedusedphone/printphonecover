@@ -2,13 +2,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function OrderActions({ id, status, labelUrl, pickup = false }: { id: string; status: string; labelUrl: string | null; pickup?: boolean }) {
+export function OrderActions({ id, status, labelUrl, pickup = false, refundable = false, total = "" }: { id: string; status: string; labelUrl: string | null; pickup?: boolean; refundable?: boolean; total?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [manual, setManual] = useState(false);
   const [code, setCode] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmRefund, setConfirmRefund] = useState(false);
 
   async function run(action: string, extra: Record<string, string> = {}, label = "Working…") {
     setBusy(label); setErr("");
@@ -41,7 +42,13 @@ export function OrderActions({ id, status, labelUrl, pickup = false }: { id: str
           </div>
         ) : <button className="mini" style={{ alignSelf: "start" }} onClick={() => setManual(true)}>I bought the label somewhere else</button>
       )}
-      {status !== "shipped" && status !== "delivered" && status !== "cancelled" && (
+      {refundable && ["paid", "printing", "shipped", "delivered"].includes(status) && (
+        confirmRefund ? (
+          <div className="row"><span className="note">Refund {total} to the customer's card? This can't be undone. Stripe keeps its original fee.</span>
+            <button className="mini danger" disabled={!!busy} onClick={() => run("refund", {}, "Refunding…")}>{busy || "Yes, refund"}</button><button className="mini" onClick={() => setConfirmRefund(false)}>Keep it</button></div>
+        ) : <button className="mini danger" style={{ alignSelf: "start" }} onClick={() => setConfirmRefund(true)}>Refund {total}</button>
+      )}
+      {status !== "shipped" && status !== "delivered" && status !== "cancelled" && status !== "refunded" && (
         confirmCancel ? (
           <div className="row"><span className="note">Cancel this order? Refund the payment in Stripe afterwards.</span>
             <button className="mini danger" onClick={() => run("cancel")}>Yes, cancel</button><button className="mini" onClick={() => setConfirmCancel(false)}>Keep it</button></div>

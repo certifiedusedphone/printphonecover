@@ -47,7 +47,7 @@ export default async function AdminOrder(props: { params: Promise<{ id: string }
           <div className="pane">
             <div className="box">
               <h2 style={{ fontSize: 18 }}>Next step</h2>
-              <OrderActions id={o.id} status={o.status} labelUrl={o.label_url} pickup={o.fulfillment === "pickup"} />
+              <OrderActions id={o.id} status={o.status} labelUrl={o.label_url} pickup={o.fulfillment === "pickup"} refundable={!!o.stripe_payment_intent} total={money(o.total_cents)} />
             </div>
             <div className="box">
               <dl className="specs-list">

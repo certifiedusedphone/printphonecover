@@ -43,6 +43,9 @@ export const emails = {
     `<p>Your custom case is on its way.</p>
      <p>USPS tracking: <a href="${o.tracking_url}">${o.tracking_code}</a></p>
      <p><a href="${link(o)}">View your order</a></p>`)),
+  refunded: (o: O) => send(o.email, `Order ${o.number} refunded`, wrap(
+    `<p>Hi ${o.ship_name.split(" ")[0]}, we've refunded ${money(o.total_cents)} for your ${o.device_name} case to your original payment method.</p>
+     <p>It can take 5–10 business days to show on your statement.</p>`)),
   delivered: (o: O) => send(o.email, o.fulfillment === "pickup" ? `Order ${o.number} picked up` : `Order ${o.number} was delivered`, wrap(
     `<p>${o.fulfillment === "pickup" ? "Thanks for picking up your order." : "USPS shows your package as delivered."} Enjoy your new case!</p>
      <p><a href="${link(o)}">View your order</a></p>`)),
