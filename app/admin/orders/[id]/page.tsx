@@ -4,6 +4,7 @@ import { db, signedUrl } from "@/lib/server/db";
 import { syncPayment } from "@/lib/server/payments";
 import { AdminHeader } from "@/components/AdminHeader";
 import { OrderActions } from "@/components/OrderActions";
+import { FullPrintButton } from "@/components/FullPrintButton";
 import { money, SHIPPING, STATUS_LABEL, type OrderStatus, type ShippingKey } from "@/lib/shipping";
 import { requireAdminPage } from "@/lib/server/require-admin";
 
@@ -41,6 +42,7 @@ export default async function AdminOrder(props: { params: Promise<{ id: string }
             {preview && <img src={preview} alt="Case mock-up" />}
             {print && <img src={print} alt="Print file" className="checker" />}
             {printDownload && <a className="btn block" href={printDownload}>Download print file</a>}
+            {print && <FullPrintButton src={print} fileName={fileName} />}
             <p className="note">Load this PNG on the machine for {o.device_name}, {o.product_name}. It is the full design at the machine's layout size, not cut — the machine adds the camera and edge cut-outs itself.</p>
           </div>
 
