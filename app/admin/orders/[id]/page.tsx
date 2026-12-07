@@ -41,7 +41,7 @@ export default async function AdminOrder(props: { params: Promise<{ id: string }
             {preview && <img src={preview} alt="Case mock-up" />}
             {print && <img src={print} alt="Print file" className="checker" />}
             {printDownload && <a className="btn block" href={printDownload}>Download print file</a>}
-            <p className="note">Load this PNG on the machine for {o.device_name}, {o.product_name}. It is already sized to the print area at 300 dpi.</p>
+            <p className="note">Load this PNG on the machine for {o.device_name}, {o.product_name}. It is the full design at the machine's layout size, not cut — the machine adds the camera and edge cut-outs itself.</p>
           </div>
 
           <div className="pane">

@@ -186,11 +186,12 @@ export function drawCase(c: Ctx, T: Template, finish: "solid" | "clear", content
   c.restore();
 }
 
-/** Print-ready PNG at the machine's layout size; ink only where the mask is open. */
+/** Print PNG at the machine's layout size with the FULL design, not cut to the case shape.
+ *  The machine applies its own camera/edge cut-outs, so leaving the design whole avoids
+ *  black gaps when the machine's cut lines up a few pixels differently. */
 export function renderPrintFile(T: Template, d: Design, images: ImageStore): Promise<Blob> {
   const cv = canvas(T.W, T.H), c = cv.getContext("2d")!;
   drawDesign(c, d, images, T.W, T.H);
-  c.globalCompositeOperation = "destination-in"; c.drawImage(T.printable, 0, 0);
   return new Promise((res, rej) => cv.toBlob((b) => (b ? res(b) : rej(new Error("Could not create print file"))), "image/png"));
 }
 
