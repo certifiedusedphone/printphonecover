@@ -1,18 +1,25 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/server/db";
 import { setStatus } from "@/lib/server/orders";
+import { getTracker } from "@/lib/server/easypost";
 
-// In EasyPost → Webhooks, add: https://printphonecover.com/api/easypost/webhook?secret=YOUR_EASYPOST_WEBHOOK_SECRET
+// In EasyPost → Webhooks, add: https://printphonecover.com/api/easypost/webhook
+// The tracker in the call is re-read from EasyPost with our API key, so a fake call can't change orders.
 export async function POST(req: Request) {
-  const secret = new URL(req.url).searchParams.get("secret");
-  if (!process.env.EASYPOST_WEBHOOK_SECRET || secret !== process.env.EASYPOST_WEBHOOK_SECRET)
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-
   const body = await req.json().catch(() => null);
-  const tracker = body?.result;
-  if (body?.description === "tracker.updated" && tracker?.tracking_code && tracker.status === "delivered") {
+  if (body?.description !== "tracker.updated" || typeof body?.result?.id !== "string") return NextResponse.json({ received: true });
+
+  let tracker;
+  try { tracker = await getTracker(body.result.id); }
+  catch { return NextResponse.json({ error: "Could not confirm tracker with EasyPost" }, { status: 400 }); }
+
+  if (tracker.status === "delivered" && tracker.tracking_code) {
     const { data: o } = await db().from("orders").select("id,status").eq("tracking_code", tracker.tracking_code).maybeSingle();
     if (o && o.status === "shipped") await setStatus(o.id, "delivered", {}, "USPS delivered");
   }
   return NextResponse.json({ received: true });
+}
+
+export function GET() {
+  return NextResponse.json({ ok: true, endpoint: "easypost-webhook" });
 }

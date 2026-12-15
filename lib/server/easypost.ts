@@ -60,9 +60,11 @@ export async function buyLabel(to: Address & { email?: string; phone?: string | 
   const shipment = await ep<Shipment>("/shipments", {
     shipment: {
       to_address: { name: to.name, street1: to.line1, street2: to.line2 || "", city: to.city, state: to.state, zip: to.zip, country: "US", email: to.email, phone: to.phone || undefined },
+      // Ship from the Harwin Dr store unless overridden in Cloudflare.
       from_address: {
-        name: env.SHIP_FROM_NAME, street1: env.SHIP_FROM_STREET1, street2: env.SHIP_FROM_STREET2 || "",
-        city: env.SHIP_FROM_CITY, state: env.SHIP_FROM_STATE, zip: env.SHIP_FROM_ZIP, country: "US", phone: env.SHIP_FROM_PHONE,
+        name: env.SHIP_FROM_NAME || "PrintPhoneCover", street1: env.SHIP_FROM_STREET1 || "6855 Harwin Dr",
+        street2: env.SHIP_FROM_STREET2 ?? "Suite M1", city: env.SHIP_FROM_CITY || "Houston", state: env.SHIP_FROM_STATE || "TX",
+        zip: env.SHIP_FROM_ZIP || "77036", country: "US", phone: env.SHIP_FROM_PHONE || "8325668506",
       },
       parcel: {
         length: Number(env.PARCEL_LENGTH || 8), width: Number(env.PARCEL_WIDTH || 5),
@@ -83,4 +85,9 @@ export async function buyLabel(to: Address & { email?: string; phone?: string | 
     trackingUrl: bought.tracker?.public_url ?? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${bought.tracking_code}`,
     labelUrl: bought.postage_label?.label_url ?? "",
   };
+}
+
+/** Reads a tracker straight from EasyPost (used to trust webhook calls without a shared secret). */
+export async function getTracker(id: string) {
+  return ep<{ id: string; tracking_code: string; status: string }>(`/trackers/${encodeURIComponent(id)}`, undefined, "GET");
 }
