@@ -15,7 +15,7 @@ export async function POST(req: Request) {
 
   if (tracker.status === "delivered" && tracker.tracking_code) {
     const { data: o } = await db().from("orders").select("id,status").eq("tracking_code", tracker.tracking_code).maybeSingle();
-    if (o && o.status === "shipped") await setStatus(o.id, "delivered", {}, "USPS delivered");
+    if (o && o.status === "shipped") await setStatus(o.id, "delivered", {}, "Carrier shows delivered");
   }
   return NextResponse.json({ received: true });
 }

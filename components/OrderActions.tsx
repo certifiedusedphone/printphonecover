@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function OrderActions({ id, status, labelUrl, pickup = false, refundable = false, total = "" }: { id: string; status: string; labelUrl: string | null; pickup?: boolean; refundable?: boolean; total?: string }) {
+export function OrderActions({ id, status, labelUrl, pickup = false, refundable = false, total = "", chosen = "" }: { id: string; status: string; labelUrl: string | null; pickup?: boolean; refundable?: boolean; total?: string; chosen?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -10,6 +10,18 @@ export function OrderActions({ id, status, labelUrl, pickup = false, refundable 
   const [code, setCode] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmRefund, setConfirmRefund] = useState(false);
+  type Rate = { id: string; carrier: string; service: string; cents: number; days: number | null };
+  const [rates, setRates] = useState<{ shipmentId: string; rates: Rate[] } | null>(null);
+
+  async function loadRates() {
+    setBusy("Getting rates…"); setErr("");
+    const r = await fetch(`/api/admin/orders/${id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "get_rates" }) });
+    const j = await r.json().catch(() => ({}));
+    setBusy("");
+    if (!r.ok) { setErr(j.error || "Could not get rates."); return; }
+    setRates({ shipmentId: j.shipmentId, rates: j.rates });
+  }
+  const nice = (s: string) => s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ");
 
   async function run(action: string, extra: Record<string, string> = {}, label = "Working…") {
     setBusy(label); setErr("");
@@ -29,15 +41,34 @@ export function OrderActions({ id, status, labelUrl, pickup = false, refundable 
         {status === "paid" && <button className="btn" disabled={!!busy} onClick={() => run("printing", {}, "Updating…")}>Mark as Printing</button>}
         {(status === "printing" || status === "paid") && (pickup
           ? <button className="btn" disabled={!!busy} onClick={() => run("ready_pickup", {}, "Updating…")}>Mark ready for pickup</button>
-          : <button className="btn" disabled={!!busy} onClick={() => run("buy_label", {}, "Buying USPS label…")}>{busy || "Buy USPS label & mark Shipped"}</button>)}
+          : <button className="btn" disabled={!!busy} onClick={loadRates}>{busy === "Getting rates…" ? busy : rates ? "Refresh shipping rates" : "Get shipping rates (USPS, UPS, FedEx)"}</button>)}
         {status === "printing" && <button className="btn-ghost" disabled={!!busy} onClick={() => run("reopen")}>Back to Paid (reprint)</button>}
         {status === "shipped" && <button className={pickup ? "btn" : "btn-ghost"} disabled={!!busy} onClick={() => run("delivered")}>{pickup ? "Mark picked up" : "Mark Delivered"}</button>}
         {labelUrl && <a className="btn-ghost" href={labelUrl} target="_blank" rel="noreferrer">Print shipping label</a>}
       </div>
+      {!pickup && rates && (status === "printing" || status === "paid") && (
+        <div className="box" style={{ padding: 0 }}>
+          <table className="table" style={{ width: "100%" }}>
+            <thead><tr><th>Carrier</th><th>Service</th><th>Delivery</th><th>Price</th><th></th></tr></thead>
+            <tbody>
+              {rates.rates.map((r, i) => (
+                <tr key={r.id}>
+                  <td><b>{r.carrier}</b></td>
+                  <td>{nice(r.service)}{i === 0 && <> <span className="chip">Cheapest</span></>}{chosen && r.carrier === "USPS" && r.service === chosen && <> <span className="chip">Customer paid for this</span></>}</td>
+                  <td>{r.days ? `${r.days} day${r.days === 1 ? "" : "s"}` : "—"}</td>
+                  <td><b>${(r.cents / 100).toFixed(2)}</b></td>
+                  <td><button className="mini" disabled={!!busy} onClick={() => run("buy_rate", { shipment_id: rates.shipmentId, rate_id: r.id }, "Buying label…")}>Buy</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="note" style={{ padding: "8px 12px" }}>Buying charges your EasyPost wallet, opens the label to print, marks the order Shipped and emails the customer tracking.</p>
+        </div>
+      )}
       {!pickup && (status === "printing" || status === "paid") && (
         manual ? (
           <div className="row">
-            <div className="field" style={{ flex: 1 }}><label htmlFor="trk">USPS tracking number</label><input id="trk" value={code} onChange={(e) => setCode(e.target.value)} /></div>
+            <div className="field" style={{ flex: 1 }}><label htmlFor="trk">USPS tracking number (label bought elsewhere)</label><input id="trk" value={code} onChange={(e) => setCode(e.target.value)} /></div>
             <button className="btn-ghost" disabled={!!busy || !code} onClick={() => run("manual_ship", { tracking_code: code })} style={{ alignSelf: "end" }}>Save & mark Shipped</button>
           </div>
         ) : <button className="mini" style={{ alignSelf: "start" }} onClick={() => setManual(true)}>I bought the label somewhere else</button>

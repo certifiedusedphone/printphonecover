@@ -48,14 +48,17 @@ export async function verifyAddress(a: Address): Promise<VerifyResult> {
   return { ok: true, address: out, changed };
 }
 
-type Rate = { id: string; carrier: string; service: string; rate: string };
+type Rate = { id: string; carrier: string; service: string; rate: string; delivery_days?: number | null; est_delivery_days?: number | null };
 type Shipment = {
-  id: string; rates: Rate[]; tracking_code?: string;
+  id: string; rates: Rate[]; tracking_code?: string; messages?: { carrier?: string; message?: string }[];
   postage_label?: { label_url: string }; tracker?: { public_url: string };
   selected_rate?: Rate;
 };
+export type RateOption = { id: string; carrier: string; service: string; cents: number; days: number | null };
+type To = Address & { email?: string; phone?: string | null };
 
-export async function buyLabel(to: Address & { email?: string; phone?: string | null }, service: string) {
+/** Creates a shipment (free) and returns every carrier rate EasyPost offers, cheapest first. */
+export async function getRates(to: To): Promise<{ shipmentId: string; rates: RateOption[]; notes: string[] }> {
   const env = process.env;
   const shipment = await ep<Shipment>("/shipments", {
     shipment: {
@@ -72,17 +75,25 @@ export async function buyLabel(to: Address & { email?: string; phone?: string | 
       },
     },
   });
-  const usps = shipment.rates.filter((r) => r.carrier === "USPS");
-  const rate = usps.find((r) => r.service === service) ?? usps.sort((a, b) => Number(a.rate) - Number(b.rate))[0];
-  if (!rate) throw new Error("No USPS rate was returned for this address.");
-  const bought = await ep<Shipment>(`/shipments/${shipment.id}/buy`, { rate: { id: rate.id } });
+  const rates = shipment.rates
+    .map((r) => ({ id: r.id, carrier: r.carrier, service: r.service, cents: Math.round(Number(r.rate) * 100), days: r.delivery_days ?? r.est_delivery_days ?? null }))
+    .sort((a, b) => a.cents - b.cents);
+  const notes = (shipment.messages ?? []).map((m) => `${m.carrier ?? ""}: ${m.message ?? ""}`.trim());
+  return { shipmentId: shipment.id, rates, notes };
+}
+
+/** Buys one rate from a shipment created by getRates. */
+export async function buyRate(shipmentId: string, rateId: string) {
+  const bought = await ep<Shipment>(`/shipments/${encodeURIComponent(shipmentId)}/buy`, { rate: { id: rateId } });
+  const r = bought.selected_rate;
+  const code = bought.tracking_code ?? "";
   return {
     shipmentId: bought.id,
-    carrier: "USPS",
-    service: rate.service,
-    costCents: Math.round(Number(rate.rate) * 100),
-    trackingCode: bought.tracking_code ?? "",
-    trackingUrl: bought.tracker?.public_url ?? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${bought.tracking_code}`,
+    carrier: r?.carrier ?? "USPS",
+    service: r?.service ?? "",
+    costCents: Math.round(Number(r?.rate ?? 0) * 100),
+    trackingCode: code,
+    trackingUrl: bought.tracker?.public_url ?? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${code}`,
     labelUrl: bought.postage_label?.label_url ?? "",
   };
 }

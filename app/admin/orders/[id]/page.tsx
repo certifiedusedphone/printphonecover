@@ -49,7 +49,7 @@ export default async function AdminOrder(props: { params: Promise<{ id: string }
           <div className="pane">
             <div className="box">
               <h2 style={{ fontSize: 18 }}>Next step</h2>
-              <OrderActions id={o.id} status={o.status} labelUrl={o.label_url} pickup={o.fulfillment === "pickup"} refundable={!!o.stripe_payment_intent} total={money(o.total_cents)} />
+              <OrderActions id={o.id} status={o.status} labelUrl={o.label_url} pickup={o.fulfillment === "pickup"} refundable={!!o.stripe_payment_intent} total={money(o.total_cents)} chosen={SHIPPING[o.shipping_method as ShippingKey]?.service ?? ""} />
             </div>
             <div className="box">
               <dl className="specs-list">
@@ -66,7 +66,7 @@ export default async function AdminOrder(props: { params: Promise<{ id: string }
                 {o.phone && (<><dt>Phone</dt><dd>{o.phone}</dd></>)}
                 <dt>Delivery</dt><dd>{o.fulfillment === "pickup" ? "Pickup (free)" : SHIPPING[o.shipping_method as ShippingKey]?.label ?? o.shipping_method}</dd>
                 <dt>Paid</dt><dd>{money(o.subtotal_cents)} case + {money(o.shipping_cents)} shipping + {money(o.tax_cents)} tax = <b>{money(o.total_cents)}</b></dd>
-                {o.tracking_code && (<><dt>Tracking</dt><dd><a href={o.tracking_url ?? "#"} target="_blank" rel="noreferrer">USPS {o.tracking_code}</a></dd></>)}
+                {o.tracking_code && (<><dt>Tracking</dt><dd><a href={o.tracking_url ?? "#"} target="_blank" rel="noreferrer">{o.carrier ?? "USPS"} {o.tracking_code}</a></dd></>)}
                 {o.stripe_payment_intent && (<><dt>Stripe</dt><dd><a href={`https://dashboard.stripe.com/payments/${o.stripe_payment_intent}`} target="_blank" rel="noreferrer">{o.stripe_payment_intent}</a></dd></>)}
               </dl>
             </div>

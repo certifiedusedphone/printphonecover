@@ -13,7 +13,7 @@ async function send(to: string, subject: string, html: string) {
   if (!res.ok) console.error("Email failed", res.status, await res.text());
 }
 
-type O = { id: string; number: string; token: string; email: string; ship_name: string; device_name: string; product_name: string; total_cents: number; tracking_url?: string | null; tracking_code?: string | null;
+type O = { id: string; number: string; token: string; email: string; ship_name: string; device_name: string; product_name: string; total_cents: number; tracking_url?: string | null; tracking_code?: string | null; carrier?: string | null;
   fulfillment?: string | null; pickup_location_name?: string | null; ship_line1?: string; ship_line2?: string | null; ship_city?: string; ship_state?: string; ship_zip?: string };
 const place = (o: O) => `${o.pickup_location_name ?? "our store"}, ${o.ship_line1}${o.ship_line2 ? `, ${o.ship_line2}` : ""}, ${o.ship_city}, ${o.ship_state} ${o.ship_zip}`;
 
@@ -41,12 +41,12 @@ export const emails = {
      <p>Show order number <b>${o.number}</b> when you arrive.</p>
      <p><a href="${link(o)}">View your order</a></p>`)) : send(o.email, `Order ${o.number} has shipped`, wrap(
     `<p>Your custom case is on its way.</p>
-     <p>USPS tracking: <a href="${o.tracking_url}">${o.tracking_code}</a></p>
+     <p>${o.carrier ?? "USPS"} tracking: <a href="${o.tracking_url}">${o.tracking_code}</a></p>
      <p><a href="${link(o)}">View your order</a></p>`)),
   refunded: (o: O) => send(o.email, `Order ${o.number} refunded`, wrap(
     `<p>Hi ${o.ship_name.split(" ")[0]}, we've refunded ${money(o.total_cents)} for your ${o.device_name} case to your original payment method.</p>
      <p>It can take 5–10 business days to show on your statement.</p>`)),
   delivered: (o: O) => send(o.email, o.fulfillment === "pickup" ? `Order ${o.number} picked up` : `Order ${o.number} was delivered`, wrap(
-    `<p>${o.fulfillment === "pickup" ? "Thanks for picking up your order." : "USPS shows your package as delivered."} Enjoy your new case!</p>
+    `<p>${o.fulfillment === "pickup" ? "Thanks for picking up your order." : "The carrier shows your package as delivered."} Enjoy your new case!</p>
      <p><a href="${link(o)}">View your order</a></p>`)),
 };

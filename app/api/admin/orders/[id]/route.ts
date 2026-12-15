@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/server/db";
 import { setStatus } from "@/lib/server/orders";
-import { buyLabel } from "@/lib/server/easypost";
-import { SHIPPING, type ShippingKey } from "@/lib/shipping";
+import { getRates, buyRate } from "@/lib/server/easypost";
 import { adminDenied } from "@/lib/server/require-admin";
 import { syncPayment } from "@/lib/server/payments";
 import { stripe } from "@/lib/server/stripe";
@@ -15,7 +14,8 @@ type Action =
   | { action: "printing" }
   | { action: "ready_pickup" }
   | { action: "confirm_marketplace" }
-  | { action: "buy_label" }
+  | { action: "get_rates" }
+  | { action: "buy_rate"; shipment_id: string; rate_id: string }
   | { action: "manual_ship"; tracking_code: string }
   | { action: "delivered" }
   | { action: "cancel" }
@@ -74,19 +74,23 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         if (o.status !== "printing" && o.status !== "paid") throw new Error("Print the case first.");
         await setStatus(o.id, "shipped", {}, `Ready for pickup at ${o.pickup_location_name ?? "store"}`);
         break;
-      case "buy_label": {
+      case "get_rates": {
+        if (o.fulfillment === "pickup") throw new Error("This is a pickup order. Use Ready for pickup.");
+        if (o.status !== "printing" && o.status !== "paid") throw new Error("Print the case before buying a label.");
+        const r = await getRates({ name: o.ship_name, line1: o.ship_line1, line2: o.ship_line2 ?? "", city: o.ship_city, state: o.ship_state, zip: o.ship_zip, email: o.email, phone: o.phone });
+        if (!r.rates.length) throw new Error(`No carrier returned a rate. ${r.notes.join(" ")}`.trim());
+        return NextResponse.json({ ok: true, ...r });
+      }
+      case "buy_rate": {
         if (o.fulfillment === "pickup") throw new Error("This is a pickup order. Use Ready for pickup.");
         if (o.status !== "printing" && o.status !== "paid") throw new Error("Print the case before buying a label.");
         if (o.tracking_code) throw new Error("A label was already bought for this order.");
-        const service = SHIPPING[o.shipping_method as ShippingKey]?.service ?? "GroundAdvantage";
-        const label = await buyLabel(
-          { name: o.ship_name, line1: o.ship_line1, line2: o.ship_line2 ?? "", city: o.ship_city, state: o.ship_state, zip: o.ship_zip, email: o.email, phone: o.phone },
-          service,
-        );
+        if (!body.shipment_id || !body.rate_id) throw new Error("Pick a rate first.");
+        const label = await buyRate(body.shipment_id, body.rate_id);
         await setStatus(o.id, "shipped", {
           easypost_shipment_id: label.shipmentId, carrier: label.carrier, tracking_code: label.trackingCode,
           tracking_url: label.trackingUrl, label_url: label.labelUrl,
-        }, `USPS ${label.service} label, cost ${(label.costCents / 100).toFixed(2)}`);
+        }, `${label.carrier} ${label.service} label, cost ${(label.costCents / 100).toFixed(2)}`);
         return NextResponse.json({ ok: true, labelUrl: label.labelUrl });
       }
       case "manual_ship": {
