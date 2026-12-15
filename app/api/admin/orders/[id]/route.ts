@@ -21,6 +21,14 @@ type Action =
   | { action: "cancel" }
   | { action: "reopen" };
 
+/** Works out the carrier from a tracking number typed in by hand. */
+function trackingFor(code: string) {
+  const c = code.toUpperCase();
+  if (c.startsWith("1Z")) return { carrier: "UPS", tracking_code: c, tracking_url: `https://www.ups.com/track?tracknum=${c}` };
+  if (/^\d{12}$|^\d{15}$/.test(c)) return { carrier: "FedEx", tracking_code: c, tracking_url: `https://www.fedex.com/fedextrack/?trknbr=${c}` };
+  return { carrier: "USPS", tracking_code: c, tracking_url: `https://tools.usps.com/go/TrackConfirmAction?tLabels=${c}` };
+}
+
 export async function POST(req: Request, props: { params: Promise<{ id: string }> }) {
   const params = await props.params;
   const denied = await adminDenied(); if (denied) return denied;
@@ -97,8 +105,8 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         const code = (body.tracking_code || "").replace(/\s/g, "");
         if (!code) throw new Error("Enter a tracking number.");
         await setStatus(o.id, "shipped", {
-          carrier: "USPS", tracking_code: code, tracking_url: `https://tools.usps.com/go/TrackConfirmAction?tLabels=${code}`,
-        }, "Shipped with a label bought outside the site");
+          ...trackingFor(code),
+        }, `Shipped with a ${trackingFor(code).carrier} label bought outside the site`);
         break;
       }
       case "delivered":

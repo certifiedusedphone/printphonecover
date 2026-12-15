@@ -68,7 +68,7 @@ export function OrderActions({ id, status, labelUrl, pickup = false, refundable 
       {!pickup && (status === "printing" || status === "paid") && (
         manual ? (
           <div className="row">
-            <div className="field" style={{ flex: 1 }}><label htmlFor="trk">USPS tracking number (label bought elsewhere)</label><input id="trk" value={code} onChange={(e) => setCode(e.target.value)} /></div>
+            <div className="field" style={{ flex: 1 }}><label htmlFor="trk">Tracking number (USPS, UPS or FedEx label bought elsewhere)</label><input id="trk" value={code} onChange={(e) => setCode(e.target.value)} /></div>
             <button className="btn-ghost" disabled={!!busy || !code} onClick={() => run("manual_ship", { tracking_code: code })} style={{ alignSelf: "end" }}>Save & mark Shipped</button>
           </div>
         ) : <button className="mini" style={{ alignSelf: "start" }} onClick={() => setManual(true)}>I bought the label somewhere else</button>
