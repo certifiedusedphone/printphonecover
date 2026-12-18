@@ -7,7 +7,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 export const dynamic = "force-dynamic";
 export const metadata = {
   alternates: { canonical: "/locations" },
-  title: "Phone Case Printing Machines in Texas – Find a Location | PrintPhoneCover",
+  title: "Phone Case Printing Machines in Texas & Georgia – Find a Location | PrintPhoneCover",
   description: "Find the closest PrintPhoneCover phone case machine, design your case there, or pick up your online order.",
 };
 

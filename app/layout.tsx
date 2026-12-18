@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website", siteName: "PrintPhoneCover", locale: "en_US", url: "/",
     title: "PrintPhoneCover – Your photo on your phone case",
-    description: "Design a custom photo case online for 60 phone models. Shipped across the US or picked up free at our Texas machines.",
+    description: "Design a custom photo case online for 60 phone models. Shipped across the US or picked up free at our machines in Texas.",
     images: [{ url: "/og.png", width: 1200, height: 630, alt: "PrintPhoneCover custom photo phone cases" }],
   },
   twitter: { card: "summary_large_image", images: ["/og.png"] },
