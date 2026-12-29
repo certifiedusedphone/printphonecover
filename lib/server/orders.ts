@@ -9,7 +9,7 @@ const stampColumn: Partial<Record<OrderStatus, string>> = {
 };
 
 /** Moves an order to a new status, records the event and sends the matching email. */
-type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Row = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export async function setStatus(orderId: string, status: OrderStatus, extra: Record<string, unknown> = {}, note?: string, opts: { quiet?: boolean } = {}) {
   const patch: Record<string, unknown> = { status, ...extra };

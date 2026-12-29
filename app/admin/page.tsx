@@ -33,7 +33,7 @@ export default async function AdminOrders(props: { searchParams: Promise<{ statu
       : q.order("created_at", { ascending: false })).limit(200);
   };
   // The cart columns come from supabase/cart.sql; until it's run, list orders without them.
-  type Row = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  type Row = any; // eslint-disable-line @typescript-eslint/no-explicit-any
   const withCart = await list(",cart_id,cart_position,cart_size");
   const orders = (withCart.error ? (await list("")).data : withCart.data) as unknown as Row[] | null;
   const rows = await Promise.all((orders ?? []).map(async (o) => ({ ...o, preview: await signedUrl(o.preview_path, 600) })));
