@@ -57,7 +57,7 @@ async function create(req: Request) {
   const { data: vs, error } = await s.from("variants").select("id,price_cents,stock,active,devices(name),products(name,code)").in("id", ids);
   if (error) { console.error(error); return NextResponse.json({ error: "Could not create the order. Please try again." }, { status: 500 }); }
   type V = { id: string; price_cents: number; stock: number; active: boolean; devices: unknown; products: unknown };
-  const byId = new Map<string, V>(((vs ?? []) as unknown as V[]).map((v) => [v.id, v]));
+  const byId = new Map<string, V>(((vs ?? []) as unknown as V[]).map((v): [string, V] => [v.id, v]));
   for (const id of ids) {
     const v = byId.get(id);
     const label = v ? `${(v.products as { name: string }).name} for ${(v.devices as { name: string }).name}` : "One of the cases";
@@ -98,7 +98,7 @@ async function create(req: Request) {
     return NextResponse.json({ error: msg }, { status: 500 });
   }
 
-  const out = [];
+  const out: { orderId: string; token: string; uploads: { print: { path: string; token: string }; preview: { path: string; token: string } } }[] = [];
   for (const o of orders) {
     const [p1, p2] = await Promise.all([
       s.storage.from(BUCKET).createSignedUploadUrl(o.print_path),

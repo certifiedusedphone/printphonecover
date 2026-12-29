@@ -101,7 +101,7 @@ export default function Studio({ catalog, pickups = [], cancelled, initialModel 
     });
   }, [cancelled]);
   useEffect(() => { if (cartReady) saveCart(cart); }, [cart, cartReady]);
-  const thumbs = useMemo(() => new Map(cart.map((i) => [i.key, URL.createObjectURL(i.preview)])), [cart]);
+  const thumbs = useMemo(() => new Map<string, string>(cart.map((i): [string, string] => [i.key, URL.createObjectURL(i.preview)])), [cart]);
   useEffect(() => () => thumbs.forEach((u) => URL.revokeObjectURL(u)), [thumbs]);
 
   /** Renders the design on screen and puts it in the cart (or updates it if it's already there). */

@@ -36,7 +36,7 @@ export async function applyPaidSession(session: Stripe.Checkout.Session, note = 
     given += t; share.set(o.id, t);
   });
 
-  const updated = [];
+  const updated: Record<string, unknown>[] = [];
   for (const o of pending) {
     const t = share.get(o.id) ?? 0;
     updated.push(await setStatus(o.id, "paid", {

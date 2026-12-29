@@ -24,7 +24,7 @@ function open(): Promise<IDBDatabase> {
 }
 
 function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T> | void): Promise<T | undefined> {
-  return open().then((db) => new Promise((res, rej) => {
+  return open().then((db) => new Promise<T | undefined>((res, rej) => {
     const t = db.transaction(STORE, mode), s = t.objectStore(STORE);
     const req = fn(s);
     t.oncomplete = () => { db.close(); res(req ? (req.result as T) : undefined); };
