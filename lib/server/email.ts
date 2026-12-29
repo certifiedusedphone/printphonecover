@@ -23,7 +23,34 @@ const wrap = (body: string) => `<div style="font-family:Arial,sans-serif;max-wid
 <p style="font-weight:bold;font-size:18px">PrintPhoneCover</p>${body}
 <p style="color:#675F70;font-size:13px">Questions? Just reply to this email.</p></div>`;
 
+const sum = (os: O[]) => os.reduce((t, o) => t + o.total_cents, 0);
+const base = (o: O & { cart_size?: number | null }) => ((o.cart_size ?? 1) > 1 ? o.number.replace(/-\d+$/, "") : o.number);
+const items = (os: O[]) => `<ul style="padding-left:18px">${os.map((o) => `<li><b>${o.product_name}</b> for ${o.device_name}</li>`).join("")}</ul>`;
+const shipTo = (o: O) => o.fulfillment === "pickup" ? `Pickup at ${place(o)}` : `Ship to ${o.ship_line1}${o.ship_line2 ? `, ${o.ship_line2}` : ""}, ${o.ship_city}, ${o.ship_state} ${o.ship_zip}`;
+
 export const emails = {
+  cartAlert: (os: (O & { phone?: string | null })[], to: string) => send(to, `New order ${base(os[0])} – ${os.length} cases, ${money(sum(os))}`, wrap(
+    `<p><b>New paid order with ${os.length} cases!</b></p>${items(os)}
+     <p>Total: ${money(sum(os))}</p>
+     <p>Customer: ${os[0].ship_name}<br>${os[0].email}${os[0].phone ? `<br>${os[0].phone}` : ""}</p>
+     <p>${shipTo(os[0])}</p>
+     <p><a href="${site()}/admin/orders/${os[0].id}">Open in admin</a></p>`)),
+  cartPaid: (os: O[]) => send(os[0].email, `Order ${base(os[0])} confirmed`, wrap(
+    `<p>Hi ${os[0].ship_name.split(" ")[0]}, thanks for your order of ${os.length} cases!</p>${items(os)}
+     <p>Total: ${money(sum(os))}</p>
+     <p>${os[0].fulfillment === "pickup" ? `We print your cases and email you when they're ready to pick up at ${place(os[0])}.` : "We print your cases and send them together in one package. You'll get another email with tracking when it ships."}</p>
+     <p><a href="${link(os[0])}">View your order</a></p>`)),
+  cartShipped: (os: O[]) => os[0].fulfillment === "pickup" ? send(os[0].email, `Order ${base(os[0])} is ready for pickup`, wrap(
+    `<p>Your ${os.length} custom cases are ready!</p>${items(os)}
+     <p>Pick them up at <b>${place(os[0])}</b>.</p>
+     <p>Show order number <b>${base(os[0])}</b> when you arrive.</p>
+     <p><a href="${link(os[0])}">View your order</a></p>`)) : send(os[0].email, `Order ${base(os[0])} has shipped`, wrap(
+    `<p>Your ${os.length} custom cases are on their way in one package.</p>${items(os)}
+     <p>${os[0].carrier ?? "USPS"} tracking: <a href="${os[0].tracking_url}">${os[0].tracking_code}</a></p>
+     <p><a href="${link(os[0])}">View your order</a></p>`)),
+  cartDelivered: (os: O[]) => send(os[0].email, os[0].fulfillment === "pickup" ? `Order ${base(os[0])} picked up` : `Order ${base(os[0])} was delivered`, wrap(
+    `<p>${os[0].fulfillment === "pickup" ? "Thanks for picking up your order." : "The carrier shows your package as delivered."} Enjoy your new cases!</p>
+     <p><a href="${link(os[0])}">View your order</a></p>`)),
   newOrderAlert: (o: O & { phone?: string | null }, to: string) => send(to, `New order ${o.number} – ${money(o.total_cents)}`, wrap(
     `<p><b>New paid order!</b></p>
      <p><b>${o.product_name}</b> for ${o.device_name}<br>Total: ${money(o.total_cents)}</p>

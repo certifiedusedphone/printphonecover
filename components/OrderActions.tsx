@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function OrderActions({ id, status, labelUrl, pickup = false, refundable = false, total = "", chosen = "" }: { id: string; status: string; labelUrl: string | null; pickup?: boolean; refundable?: boolean; total?: string; chosen?: string }) {
+export function OrderActions({ id, status, labelUrl, pickup = false, refundable = false, total = "", chosen = "", cases = 1 }: { id: string; status: string; labelUrl: string | null; pickup?: boolean; refundable?: boolean; total?: string; chosen?: string; cases?: number }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -62,7 +62,7 @@ export function OrderActions({ id, status, labelUrl, pickup = false, refundable 
               ))}
             </tbody>
           </table>
-          <p className="note" style={{ padding: "8px 12px" }}>Buying charges your EasyPost wallet, opens the label to print, marks the order Shipped and emails the customer tracking.</p>
+          <p className="note" style={{ padding: "8px 12px" }}>{cases > 1 && <><b>One package for all {cases} cases</b> (rates priced for {cases} cases). </>}Buying charges your EasyPost wallet, opens the label to print, marks the order Shipped and emails the customer tracking.</p>
         </div>
       )}
       {!pickup && (status === "printing" || status === "paid") && (
@@ -75,7 +75,7 @@ export function OrderActions({ id, status, labelUrl, pickup = false, refundable 
       )}
       {refundable && ["paid", "printing", "shipped", "delivered"].includes(status) && (
         confirmRefund ? (
-          <div className="row"><span className="note">Refund {total} to the customer's card? This can't be undone. Stripe keeps its original fee.</span>
+          <div className="row"><span className="note">Refund {total} to the customer's card{cases > 1 ? " for this case only (the other cases stay paid)" : ""}? This can't be undone. Stripe keeps its original fee.</span>
             <button className="mini danger" disabled={!!busy} onClick={() => run("refund", {}, "Refunding…")}>{busy || "Yes, refund"}</button><button className="mini" onClick={() => setConfirmRefund(false)}>Keep it</button></div>
         ) : <button className="mini danger" style={{ alignSelf: "start" }} onClick={() => setConfirmRefund(true)}>Refund {total}</button>
       )}

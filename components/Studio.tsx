@@ -13,6 +13,7 @@ import { CaseThumb, StickerThumb } from "./CaseThumb";
 import { Logo } from "./Logo";
 import { LocationFinder } from "./LocationFinder";
 import type { Location } from "@/lib/locations";
+import { loadCart, saveCart, type CartItem } from "@/lib/cart-store";
 
 const half = PATTERNS.halftone.draw;
 const heart = (c: CanvasRenderingContext2D, W: number, H: number) => { c.save(); c.translate(W / 2, H * 0.58); c.scale(W / 520, W / 520); STICKERS.heart.draw(c, "#E4007C"); c.restore(); };
@@ -86,19 +87,74 @@ export default function Studio({ catalog, pickups = [], cancelled, initialModel 
     try { await ed.addImage(f); setStep(3); } catch (e) { setPhotoError((e as Error).message); }
   }
 
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  /* ---------- cart: several cases, one payment ---------- */
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartReady, setCartReady] = useState(false);
+  const [currentKey, setCurrentKey] = useState<string | null>(null); // cart item the editor is showing
+  useEffect(() => {
+    loadCart().then((items) => {
+      setCart(items); setCartReady(true);
+      if (cancelled && items.length) setStep(4);
+    });
+  }, [cancelled]);
+  useEffect(() => { if (cartReady) saveCart(cart); }, [cart, cartReady]);
+  const thumbs = useMemo(() => new Map(cart.map((i) => [i.key, URL.createObjectURL(i.preview)])), [cart]);
+  useEffect(() => () => thumbs.forEach((u) => URL.revokeObjectURL(u)), [thumbs]);
+
+  /** Renders the design on screen and puts it in the cart (or updates it if it's already there). */
+  async function saveToCart(): Promise<boolean> {
+    if (!variant) { setError("This case isn't available for that phone."); return false; }
+    if (!T) { setError("The case outline is still loading. Try again in a moment."); return false; }
+    setError(""); setBusy("Saving your design…");
+    try {
+      ed.select(null);
+      const [print, preview] = await Promise.all([
+        renderPrintFile(T, ed.design, ed.images),
+        renderPreview(T, product.finish, ed.design, ed.images),
+      ]);
+      const key = currentKey ?? `${Date.now()}`.padStart(15, "0") + Math.random().toString(36).slice(2, 6);
+      const item: CartItem = {
+        key, variantId: variant.id, deviceName: device.name, productName: `${product.code} ${product.name}`,
+        priceCents: variant.price_cents, design: JSON.parse(JSON.stringify(ed.design)), print, preview,
+      };
+      setCart((c) => (c.some((i) => i.key === key) ? c.map((i) => (i.key === key ? item : i)) : [...c, item]));
+      setCurrentKey(key);
+      return true;
+    } catch (e) { setError((e as Error).message || "Could not save your design."); return false; }
+    finally { setBusy(""); }
+  }
+
+  /** Starts a fresh design for the next case. */
+  function newCase() {
+    ed.images = {}; ed.seedSample(); ed.resetHistory(); ed.select(null);
+    setCurrentKey(null); setTab("photo"); setError(""); go(1);
+  }
+
+  async function addAnother() { if (await saveToCart()) newCase(); }
+  async function toCheckout() {
+    if (step === 3 || currentKey) { if (!(await saveToCart())) return; }
+    go(4);
+  }
+  function removeItem(key: string) {
+    setCart((c) => c.filter((i) => i.key !== key));
+    if (key === currentKey) setCurrentKey(null);
+  }
+
   /* ---------- checkout ---------- */
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState<Address>({ name: "", line1: "", line2: "", city: "", state: "", zip: "" });
   const [ship, setShip] = useState<ShippingKey>("standard");
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
   const [check, setCheck] = useState<AddrCheck>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [fulfillment, setFulfillment] = useState<"ship" | "pickup">("ship");
   const [pickup, setPickup] = useState<Location | null>(null);
   const shipCents = fulfillment === "pickup" ? 0 : SHIPPING[ship].cents;
-  const total = (variant?.price_cents ?? 0) + shipCents;
+  const subtotal = cart.reduce((t, i) => t + i.priceCents, 0);
+  const total = subtotal + shipCents;
   const lowDpi = ed.lowestPhotoDpi();
 
   async function submit(e: React.FormEvent) {
@@ -120,27 +176,24 @@ export default function Studio({ catalog, pickups = [], cancelled, initialModel 
 
   async function placeOrder(addr: Address, verified: boolean) {
     setCheck(null); setError("");
-    if (!variant || !T) { setError("This case isn't available for that phone."); return; }
+    if (!cart.length) { setError("Your cart is empty. Design a case first."); return; }
     try {
-      setBusy("Preparing your print file…");
-      ed.select(null);
-      const [print, preview] = await Promise.all([
-        renderPrintFile(T, ed.design, ed.images),
-        renderPreview(T, product.finish, ed.design, ed.images),
-      ]);
       setBusy("Saving your order…");
+      type Up = { path: string; token: string };
+      type Created = { orderId: string; token: string; uploads: { print: Up; preview: Up }; orders?: { orderId: string; token: string; uploads: { print: Up; preview: Up } }[] };
       const created = await fetch("/api/orders", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ variantId: variant.id, design: ed.design, email, phone, address: addr, addressVerified: verified, shipping: ship, fulfillment, pickupLocationId: pickup?.id }),
-      }).then(async (x) => ({ ok: x.ok, j: await readJson<{ orderId: string; token: string; uploads: { print: { path: string; token: string }; preview: { path: string; token: string } } }>(x) }));
+        body: JSON.stringify({ items: cart.map((i) => ({ variantId: i.variantId, design: i.design })), email, phone, address: addr, addressVerified: verified, shipping: ship, fulfillment, pickupLocationId: pickup?.id }),
+      }).then(async (x) => ({ ok: x.ok, j: await readJson<Created>(x) }));
       if (!created.ok) throw new Error(created.j.error || "Could not create the order.");
-      const { orderId, token, uploads } = created.j;
-      setBusy("Uploading your design…");
+      const { orderId, token } = created.j;
+      const made = created.j.orders ?? [{ orderId, token, uploads: created.j.uploads }];
+      setBusy(cart.length > 1 ? `Uploading your ${cart.length} designs…` : "Uploading your design…");
       const store = supabaseBrowser().storage.from("orders");
-      const up = await Promise.all([
-        store.uploadToSignedUrl(uploads.print.path, uploads.print.token, print, { contentType: "image/png" }),
-        store.uploadToSignedUrl(uploads.preview.path, uploads.preview.token, preview, { contentType: "image/jpeg" }),
-      ]);
+      const up = await Promise.all(made.flatMap((m, i) => [
+        store.uploadToSignedUrl(m.uploads.print.path, m.uploads.print.token, cart[i].print, { contentType: "image/png" }),
+        store.uploadToSignedUrl(m.uploads.preview.path, m.uploads.preview.token, cart[i].preview, { contentType: "image/jpeg" }),
+      ]));
       if (up.some((u) => u.error)) throw new Error("The upload didn't finish. Check your connection and try again.");
       setBusy("Opening secure payment…");
       const pay = await fetch(`/api/orders/${orderId}/checkout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) })
@@ -176,8 +229,8 @@ export default function Studio({ catalog, pickups = [], cancelled, initialModel 
           <ol className="steps">
             {["Phone", "Case", "Design", "Checkout"].map((label, i) => (
               <li key={label}>
-                <button aria-current={step === i + 1 ? "step" : undefined} className={step > i + 1 ? "done" : ""} onClick={() => go(i + 1)}>
-                  <span className="n">{i + 1}</span><span className="lbl">{label}</span>
+                <button aria-current={step === i + 1 ? "step" : undefined} className={step > i + 1 ? "done" : ""} disabled={!!busy} onClick={() => (i === 3 ? toCheckout() : go(i + 1))}>
+                  <span className="n">{i + 1}</span><span className="lbl">{label}</span>{i === 3 && cart.length > 0 && <span className="cart-badge" aria-label={`${cart.length} in cart`}>{cart.length}</span>}
                 </button>
               </li>
             ))}
@@ -207,8 +260,9 @@ export default function Studio({ catalog, pickups = [], cancelled, initialModel 
             <span className="chip"><b>{device.name}</b></span>
             <span className="chip"><b>{product.code}</b> {product.name}</span>
             {variant && <span className="chip"><b>{money(variant.price_cents)}</b></span>}
+            {cart.length > 0 && <span className="chip"><b>Cart</b> {cart.length} {cart.length === 1 ? "case" : "cases"}</span>}
           </div>
-          {cancelled && step === 1 && <p className="warn">Payment was cancelled, so you weren&apos;t charged. Design your case again whenever you&apos;re ready.</p>}
+          {cancelled && (step === 1 || step === 4) && <p className="warn">Payment was cancelled, so you weren&apos;t charged.{cart.length ? " Your cart is saved below." : " Design your case again whenever you're ready."}</p>}
 
           {step === 1 && (
             <div className="pane">
@@ -356,18 +410,33 @@ export default function Studio({ catalog, pickups = [], cancelled, initialModel 
               )}
 
               {lowDpi < 150 && !L && <p className="warn">One of your photos may print blurry. Tap it to see details.</p>}
+              {error && <p className="error">{error}</p>}
               <div className="foot">
-                <button className="btn-ghost" onClick={() => go(2)}>Back</button>
-                <button className="btn" onClick={() => go(4)}>Continue to checkout</button>
+                <button className="btn-ghost" disabled={!!busy} onClick={() => go(2)}>Back</button>
+                <button className="btn-ghost" disabled={!!busy} onClick={addAnother}>+ Add another case</button>
+                <button className="btn" disabled={!!busy} onClick={toCheckout}>{busy || (cart.length && !currentKey ? `Add to cart & checkout (${cart.length + 1})` : "Continue to checkout")}</button>
               </div>
+              <p className="note">Ordering for family or friends? Tap <b>Add another case</b> to design more. All cases ship together with one shipping charge.</p>
             </div>
           )}
 
           {step === 4 && (
             <div className="pane">
               <div className="pane-head"><span className="eyebrow">Step 4</span><h2>{fulfillment === "pickup" ? "Pickup and payment" : "Shipping and payment"}</h2>
-                <p>{fulfillment === "pickup" ? "We print your case and have it waiting at the machine location you choose." : "We print your case and ship it anywhere in the United States."}</p></div>
-              <form className="checkout" ref={formRef} noValidate onSubmit={submit}>
+                <p>{fulfillment === "pickup" ? `We print your ${cart.length > 1 ? "cases" : "case"} and have ${cart.length > 1 ? "them" : "it"} waiting at the machine location you choose.` : `We print your ${cart.length > 1 ? "cases and ship them together" : "case and ship it"} anywhere in the United States.`}</p></div>
+              <div className="cart-list" aria-label="Your cart">
+                {cart.map((i) => (
+                  <div key={i.key} className="cart-item">
+                    {thumbs.get(i.key) && <img src={thumbs.get(i.key)} alt="" />}
+                    <div className="grow"><b>{i.deviceName}</b><br /><span className="note">{i.productName}</span></div>
+                    <b>{money(i.priceCents)}</b>
+                    <button type="button" className="mini danger" disabled={!!busy} onClick={() => removeItem(i.key)}>Remove</button>
+                  </div>
+                ))}
+                {cart.length === 0 && <p className="note">Your cart is empty.</p>}
+                <button type="button" className="btn-ghost" disabled={!!busy} onClick={newCase}>{cart.length ? "+ Add another case" : "Design a case"}</button>
+              </div>
+              {cart.length > 0 && <form className="checkout" ref={formRef} noValidate onSubmit={submit}>
                 {pickups.length > 0 && (
                   <div className="seg" role="group" aria-label="How do you want your case?">
                     <button type="button" aria-pressed={fulfillment === "ship"} onClick={() => { setFulfillment("ship"); setError(""); }}>Ship to me</button>
@@ -423,15 +492,15 @@ export default function Studio({ catalog, pickups = [], cancelled, initialModel 
                   ))}
                 </fieldset>}
                 <div className="totals">
-                  <div><span>{product.name} for {device.name}</span><span>{money(variant?.price_cents ?? 0)}</span></div>
-                  <div><span>{fulfillment === "pickup" ? `Pickup${pickup ? ` at ${pickup.name}` : ""}` : `${SHIPPING[ship].label} shipping`}</span><span>{fulfillment === "pickup" ? "Free" : money(shipCents)}</span></div>
+                  {cart.map((i) => <div key={i.key}><span>{i.productName} for {i.deviceName}</span><span>{money(i.priceCents)}</span></div>)}
+                  <div><span>{fulfillment === "pickup" ? `Pickup${pickup ? ` at ${pickup.name}` : ""}` : `${SHIPPING[ship].label} shipping${cart.length > 1 ? ` (one package, ${cart.length} cases)` : ""}`}</span><span>{fulfillment === "pickup" ? "Free" : money(shipCents)}</span></div>
                   <div className="grand"><span>Total before tax</span><span>{money(total)}</span></div>
                 </div>
                 {error && <p className="error">{error}</p>}
                 <button className="btn block" type="submit" disabled={!!busy || !!check}>{busy || `Pay ${money(total)} with Stripe`}</button>
                 <p className="stripe-note">Secure card, Apple Pay and Google Pay checkout by Stripe. Sales tax is added at payment.</p>
                 <p className="stripe-note">By placing your order you agree to our <a href="/terms" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy Policy</a>, and confirm you have the right to print your photos. Custom cases can&apos;t be returned unless they arrive damaged or wrong (<a href="/returns" target="_blank">Returns</a>).</p>
-              </form>
+              </form>}
               <button className="btn-ghost" onClick={() => go(3)}>Back to design</button>
             </div>
           )}

@@ -7,6 +7,7 @@ import { OrderActions } from "@/components/OrderActions";
 import { FullPrintButton } from "@/components/FullPrintButton";
 import { money, SHIPPING, STATUS_LABEL, type OrderStatus, type ShippingKey } from "@/lib/shipping";
 import { requireAdminPage } from "@/lib/server/require-admin";
+import { cartOrders } from "@/lib/server/orders";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,9 @@ export default async function AdminOrder(props: { params: Promise<{ id: string }
     signedUrl(o.print_path),
     signedUrl(o.print_path, 3600, `${fileName}.png`),
   ]);
+  const cart = await cartOrders(o);
+  const others = await Promise.all(cart.filter((c) => c.id !== o.id).map(async (c) => ({ ...c, preview: await signedUrl(c.preview_path, 600) })));
+  const cartTotal = cart.reduce((t, c) => t + c.total_cents, 0);
   const when = (d: string | null) => (d ? new Date(d).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "—");
 
   return (
@@ -47,9 +51,24 @@ export default async function AdminOrder(props: { params: Promise<{ id: string }
           </div>
 
           <div className="pane">
+            {cart.length > 1 && (
+              <div className="box">
+                <h2 style={{ fontSize: 18 }}>Case {o.cart_position} of {cart.length} in one order</h2>
+                <p className="note">The customer paid {money(cartTotal)} once for all {cart.length} cases. Print each case on its own, then ship them <b>together in one package</b>: buying a label{o.fulfillment === "pickup" ? " or marking Ready for pickup" : ""} here does it for every case.</p>
+                <div className="table-wrap"><table><tbody>
+                  {others.map((c) => (
+                    <tr key={c.id}>
+                      <td>{c.preview && <img src={c.preview} alt="" />}</td>
+                      <td><Link href={`/admin/orders/${c.id}`}><b>{c.number}</b></Link><br /><span className={`status ${c.status}`}>{STATUS_LABEL[c.status as OrderStatus]}</span></td>
+                      <td>{c.device_name}<br /><span className="note">{c.product_name}</span></td>
+                    </tr>
+                  ))}
+                </tbody></table></div>
+              </div>
+            )}
             <div className="box">
               <h2 style={{ fontSize: 18 }}>Next step</h2>
-              <OrderActions id={o.id} status={o.status} labelUrl={o.label_url} pickup={o.fulfillment === "pickup"} refundable={!!o.stripe_payment_intent} total={money(o.total_cents)} chosen={SHIPPING[o.shipping_method as ShippingKey]?.service ?? ""} />
+              <OrderActions id={o.id} status={o.status} labelUrl={o.label_url} pickup={o.fulfillment === "pickup"} refundable={!!o.stripe_payment_intent} total={money(o.total_cents)} chosen={SHIPPING[o.shipping_method as ShippingKey]?.service ?? ""} cases={cart.filter((c) => !["cancelled", "refunded"].includes(c.status)).length} />
             </div>
             <div className="box">
               <dl className="specs-list">

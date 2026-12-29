@@ -3,9 +3,12 @@ import { db, BUCKET } from "@/lib/server/db";
 import { newOrderNumber, newToken } from "@/lib/server/orders";
 import { SHIPPING, type Address, type ShippingKey } from "@/lib/shipping";
 
+type Item = { variantId: string; design: unknown };
 type Body = {
-  variantId: string;
-  design: unknown;
+  /** Several cases in one payment. Older clients send a single variantId + design instead. */
+  items?: Item[];
+  variantId?: string;
+  design?: unknown;
   email: string;
   phone?: string;
   address: Address;
@@ -15,8 +18,8 @@ type Body = {
   pickupLocationId?: string;
 };
 
-// Step 1 of checkout: create a pending order and hand back signed upload URLs
-// so the browser can upload the print file and preview straight to storage.
+// Step 1 of checkout: create one pending order per case (grouped by cart_id when there are several)
+// and hand back signed upload URLs so the browser uploads each print file and preview straight to storage.
 export async function POST(req: Request) {
   try { return await create(req); } catch (e) {
     console.error("Order create failed:", (e as Error).message);
@@ -46,39 +49,64 @@ async function create(req: Request) {
     return NextResponse.json({ error: "Please check the shipping address." }, { status: 400 });
   }
 
-  const { data: v, error } = await s
-    .from("variants")
-    .select("id,price_cents,stock,active,devices(name),products(name,code)")
-    .eq("id", b.variantId).single();
-  if (error || !v || !v.active) return NextResponse.json({ error: "That case is no longer available." }, { status: 400 });
-  if (v.stock <= 0) return NextResponse.json({ error: "That case is out of stock right now." }, { status: 409 });
+  const items: Item[] = b.items?.length ? b.items : b.variantId ? [{ variantId: b.variantId, design: b.design }] : [];
+  if (!items.length) return NextResponse.json({ error: "Your cart is empty." }, { status: 400 });
+  if (items.length > 10) return NextResponse.json({ error: "Up to 10 cases per order. Please split it into two orders." }, { status: 400 });
 
-  const device = v.devices as unknown as { name: string };
-  const product = v.products as unknown as { name: string; code: string };
-  const id = crypto.randomUUID();
-  const order = {
-    id, number: newOrderNumber(), token: newToken(), status: "pending",
-    email: b.email.trim().toLowerCase(), phone: b.phone?.trim() || null,
+  const ids = [...new Set(items.map((i) => i.variantId))];
+  const { data: vs, error } = await s.from("variants").select("id,price_cents,stock,active,devices(name),products(name,code)").in("id", ids);
+  if (error) { console.error(error); return NextResponse.json({ error: "Could not create the order. Please try again." }, { status: 500 }); }
+  type V = { id: string; price_cents: number; stock: number; active: boolean; devices: unknown; products: unknown };
+  const byId = new Map<string, V>(((vs ?? []) as unknown as V[]).map((v) => [v.id, v]));
+  for (const id of ids) {
+    const v = byId.get(id);
+    const label = v ? `${(v.products as { name: string }).name} for ${(v.devices as { name: string }).name}` : "One of the cases";
+    if (!v || !v.active) return NextResponse.json({ error: `${label} is no longer available. Remove it from your cart.` }, { status: 400 });
+    const want = items.filter((i) => i.variantId === id).length;
+    if (v.stock < want) return NextResponse.json({ error: v.stock <= 0 ? `${label} is out of stock right now.` : `Only ${v.stock} left of ${label}.` }, { status: 409 });
+  }
+
+  const multi = items.length > 1;
+  const cartId = multi ? crypto.randomUUID() : null;
+  const baseNumber = newOrderNumber();
+  const common = {
+    status: "pending", email: b.email.trim().toLowerCase(), phone: b.phone?.trim() || null,
     ship_name: a.name.trim(), ship_line1: a.line1.trim(), ship_line2: a.line2?.trim() || null,
     ship_city: a.city.trim(), ship_state: a.state, ship_zip: a.zip,
     address_verified: pickup ? true : !!b.addressVerified, shipping_method: pickup ? "pickup" : b.shipping,
     fulfillment: pickup ? "pickup" : "ship", pickup_location_id: loc?.id ?? null, pickup_location_name: loc?.name ?? null,
-    variant_id: v.id, device_name: device.name, product_name: `${product.code} ${product.name}`,
-    subtotal_cents: v.price_cents, shipping_cents: ship.cents, total_cents: v.price_cents + ship.cents,
-    design: b.design ?? null,
-    print_path: `${id}/print.png`, preview_path: `${id}/preview.jpg`,
   };
-  const ins = await s.from("orders").insert(order);
-  if (ins.error) { console.error(ins.error); return NextResponse.json({ error: "Could not create the order. Please try again." }, { status: 500 }); }
-
-  const [p1, p2] = await Promise.all([
-    s.storage.from(BUCKET).createSignedUploadUrl(order.print_path),
-    s.storage.from(BUCKET).createSignedUploadUrl(order.preview_path),
-  ]);
-  if (p1.error || p2.error) return NextResponse.json({ error: "Could not prepare the upload. Please try again." }, { status: 500 });
-
-  return NextResponse.json({
-    orderId: id, token: order.token,
-    uploads: { print: { path: order.print_path, token: p1.data.token }, preview: { path: order.preview_path, token: p2.data.token } },
+  const orders = items.map((it, i) => {
+    const v = byId.get(it.variantId)!;
+    const device = v.devices as { name: string }, product = v.products as { name: string; code: string };
+    const id = crypto.randomUUID();
+    const shipCents = i === 0 ? ship.cents : 0; // shipping is charged once per cart
+    return {
+      ...common, id, token: newToken(),
+      number: multi ? `${baseNumber}-${i + 1}` : baseNumber,
+      ...(multi ? { cart_id: cartId, cart_position: i + 1, cart_size: items.length } : {}),
+      variant_id: v.id, device_name: device.name, product_name: `${product.code} ${product.name}`,
+      subtotal_cents: v.price_cents, shipping_cents: shipCents, total_cents: v.price_cents + shipCents,
+      design: it.design ?? null,
+      print_path: `${id}/print.png`, preview_path: `${id}/preview.jpg`,
+    };
   });
+  const ins = await s.from("orders").insert(orders);
+  if (ins.error) {
+    console.error(ins.error);
+    const msg = multi && /cart_/.test(ins.error.message) ? "Multi-case orders aren't switched on yet. Please order one case at a time for now." : "Could not create the order. Please try again.";
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+
+  const out = [];
+  for (const o of orders) {
+    const [p1, p2] = await Promise.all([
+      s.storage.from(BUCKET).createSignedUploadUrl(o.print_path),
+      s.storage.from(BUCKET).createSignedUploadUrl(o.preview_path),
+    ]);
+    if (p1.error || p2.error) return NextResponse.json({ error: "Could not prepare the upload. Please try again." }, { status: 500 });
+    out.push({ orderId: o.id, token: o.token, uploads: { print: { path: o.print_path, token: p1.data.token }, preview: { path: o.preview_path, token: p2.data.token } } });
+  }
+  // The first case leads the cart: checkout and the customer's order page use its id + token.
+  return NextResponse.json({ orderId: out[0].orderId, token: out[0].token, uploads: out[0].uploads, orders: out });
 }

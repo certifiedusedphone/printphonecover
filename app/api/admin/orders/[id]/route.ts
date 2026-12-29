@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/server/db";
-import { setStatus } from "@/lib/server/orders";
+import { setStatus, setStatusMany, cartOrders } from "@/lib/server/orders";
 import { getRates, buyRate } from "@/lib/server/easypost";
 import { adminDenied } from "@/lib/server/require-admin";
 import { syncPayment } from "@/lib/server/payments";
@@ -35,6 +35,14 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   const body = (await req.json()) as Action;
   const { data: o } = await db().from("orders").select("*").eq("id", params.id).single();
   if (!o) return NextResponse.json({ error: "Order not found." }, { status: 404 });
+  // Cases paid together ship together: shipping steps move every active case in the cart.
+  const cart = await cartOrders(o);
+  const active = cart.filter((c) => !["cancelled", "refunded"].includes(c.status));
+  const toShip = () => {
+    const waiting = active.filter((c) => c.status !== "paid" && c.status !== "printing");
+    if (waiting.length) throw new Error(`Case ${waiting.map((c) => c.number).join(", ")} isn't ready to ship (${waiting.map((c) => c.status).join(", ")}).`);
+    return active.map((c) => c.id);
+  };
 
   try {
     switch (body.action) {
@@ -54,13 +62,15 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         const pi = await stripe().paymentIntents.retrieve(o.stripe_payment_intent, { expand: ["latest_charge"] });
         const charge = pi.latest_charge as Stripe.Charge | null;
         const left = charge ? charge.amount - charge.amount_refunded : 0;
+        // In a multi-case order only this case's share goes back; the other cases stay paid.
+        const amount = Math.min(left, o.total_cents);
         let note = "Already refunded in Stripe";
-        if (left > 0) {
+        if (amount > 0) {
           await stripe().refunds.create(
-            { payment_intent: pi.id, reason: "requested_by_customer", metadata: { order_id: o.id, order_number: o.number } },
+            { payment_intent: pi.id, amount, reason: "requested_by_customer", metadata: { order_id: o.id, order_number: o.number } },
             { idempotencyKey: `refund-${o.id}` },
           );
-          note = `Refunded ${money(left)} to the customer's card in Stripe`;
+          note = `Refunded ${money(amount)} to the customer's card in Stripe`;
         }
         await setStatus(o.id, "refunded", {}, note);
         break;
@@ -80,12 +90,13 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
       case "ready_pickup":
         if (o.fulfillment !== "pickup") throw new Error("This order ships by mail.");
         if (o.status !== "printing" && o.status !== "paid") throw new Error("Print the case first.");
-        await setStatus(o.id, "shipped", {}, `Ready for pickup at ${o.pickup_location_name ?? "store"}`);
+        await setStatusMany(toShip(), "shipped", {}, `Ready for pickup at ${o.pickup_location_name ?? "store"}`);
         break;
       case "get_rates": {
         if (o.fulfillment === "pickup") throw new Error("This is a pickup order. Use Ready for pickup.");
         if (o.status !== "printing" && o.status !== "paid") throw new Error("Print the case before buying a label.");
-        const r = await getRates({ name: o.ship_name, line1: o.ship_line1, line2: o.ship_line2 ?? "", city: o.ship_city, state: o.ship_state, zip: o.ship_zip, email: o.email, phone: o.phone });
+        const n = toShip().length;
+        const r = await getRates({ name: o.ship_name, line1: o.ship_line1, line2: o.ship_line2 ?? "", city: o.ship_city, state: o.ship_state, zip: o.ship_zip, email: o.email, phone: o.phone }, n);
         if (!r.rates.length) throw new Error(`No carrier returned a rate. ${r.notes.join(" ")}`.trim());
         return NextResponse.json({ ok: true, ...r });
       }
@@ -94,24 +105,25 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
         if (o.status !== "printing" && o.status !== "paid") throw new Error("Print the case before buying a label.");
         if (o.tracking_code) throw new Error("A label was already bought for this order.");
         if (!body.shipment_id || !body.rate_id) throw new Error("Pick a rate first.");
+        const ids = toShip();
         const label = await buyRate(body.shipment_id, body.rate_id);
-        await setStatus(o.id, "shipped", {
+        await setStatusMany(ids, "shipped", {
           easypost_shipment_id: label.shipmentId, carrier: label.carrier, tracking_code: label.trackingCode,
           tracking_url: label.trackingUrl, label_url: label.labelUrl,
-        }, `${label.carrier} ${label.service} label, cost ${(label.costCents / 100).toFixed(2)}`);
+        }, `${label.carrier} ${label.service} label, cost ${(label.costCents / 100).toFixed(2)}${ids.length > 1 ? ` (one package, ${ids.length} cases)` : ""}`);
         return NextResponse.json({ ok: true, labelUrl: label.labelUrl });
       }
       case "manual_ship": {
         const code = (body.tracking_code || "").replace(/\s/g, "");
         if (!code) throw new Error("Enter a tracking number.");
-        await setStatus(o.id, "shipped", {
+        await setStatusMany(toShip(), "shipped", {
           ...trackingFor(code),
         }, `Shipped with a ${trackingFor(code).carrier} label bought outside the site`);
         break;
       }
       case "delivered":
         if (o.status !== "shipped") throw new Error("Only shipped or ready orders can be completed.");
-        await setStatus(o.id, "delivered", {}, o.fulfillment === "pickup" ? "Picked up by customer" : "Marked delivered by admin");
+        await setStatusMany(active.filter((c) => c.status === "shipped").map((c) => c.id), "delivered", {}, o.fulfillment === "pickup" ? "Picked up by customer" : "Marked delivered by admin");
         break;
       case "cancel":
         if (o.status === "shipped" || o.status === "delivered") throw new Error("This order already shipped.");

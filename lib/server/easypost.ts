@@ -58,7 +58,7 @@ export type RateOption = { id: string; carrier: string; service: string; cents: 
 type To = Address & { email?: string; phone?: string | null };
 
 /** Creates a shipment (free) and returns every carrier rate EasyPost offers, cheapest first. */
-export async function getRates(to: To): Promise<{ shipmentId: string; rates: RateOption[]; notes: string[] }> {
+export async function getRates(to: To, qty = 1): Promise<{ shipmentId: string; rates: RateOption[]; notes: string[] }> {
   const env = process.env;
   const shipment = await ep<Shipment>("/shipments", {
     shipment: {
@@ -71,7 +71,8 @@ export async function getRates(to: To): Promise<{ shipmentId: string; rates: Rat
       },
       parcel: {
         length: Number(env.PARCEL_LENGTH || 8), width: Number(env.PARCEL_WIDTH || 5),
-        height: Number(env.PARCEL_HEIGHT || 1.5), weight: Number(env.PARCEL_WEIGHT_OZ || 5),
+        // Several cases ship stacked in one package.
+        height: Number(env.PARCEL_HEIGHT || 1.5) * qty, weight: Number(env.PARCEL_WEIGHT_OZ || 5) * qty,
       },
     },
   });

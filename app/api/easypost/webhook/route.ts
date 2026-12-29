@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/server/db";
-import { setStatus } from "@/lib/server/orders";
+import { setStatusMany } from "@/lib/server/orders";
 import { getTracker } from "@/lib/server/easypost";
 
 // In EasyPost → Webhooks, add: https://printphonecover.com/api/easypost/webhook
@@ -14,8 +14,9 @@ export async function POST(req: Request) {
   catch { return NextResponse.json({ error: "Could not confirm tracker with EasyPost" }, { status: 400 }); }
 
   if (tracker.status === "delivered" && tracker.tracking_code) {
-    const { data: o } = await db().from("orders").select("id,status").eq("tracking_code", tracker.tracking_code).maybeSingle();
-    if (o && o.status === "shipped") await setStatus(o.id, "delivered", {}, "Carrier shows delivered");
+    // One package can hold several cases from the same cart; they all share this tracking number.
+    const { data: rows } = await db().from("orders").select("id,status").eq("tracking_code", tracker.tracking_code).eq("status", "shipped");
+    if (rows?.length) await setStatusMany(rows.map((r) => r.id), "delivered", {}, "Carrier shows delivered");
   }
   return NextResponse.json({ received: true });
 }

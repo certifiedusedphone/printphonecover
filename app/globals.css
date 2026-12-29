@@ -251,3 +251,12 @@ button.loc:hover{border-color:var(--muted)}
 .foot-legal{display:flex;flex-wrap:wrap;gap:12px;font-size:13px}
 .foot-legal a{color:var(--muted);text-decoration:none}
 .foot-legal a:hover{color:var(--accent)}
+/* multi-case cart */
+.cart-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:14px}
+.cart-grid figure{margin:0;display:flex;flex-direction:column;gap:6px}
+.cart-grid img{width:100%;height:auto;border-radius:10px;background:var(--sunk)}
+.cart-list{display:flex;flex-direction:column;gap:8px}
+.cart-item{display:flex;gap:12px;align-items:center;padding:8px;border:1px solid var(--line,#e5e1ea);border-radius:12px}
+.cart-item img{width:44px;height:auto;border-radius:6px;background:var(--sunk)}
+.cart-item .grow{flex:1;min-width:0}
+.cart-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#E4007C;color:#fff;font-size:12px;font-weight:700;margin-left:6px}
